@@ -1991,7 +1991,7 @@ internal class LagrangeLibrarySessionPlayer(
         }
     }
 
-    private fun currentTimelineMediaIds(timeline: Timeline = super.getCurrentTimeline()): List<String> {
+    private fun currentTimelineMediaIds(timeline: Timeline = currentTimeline): List<String> {
         if (timeline.isEmpty) return emptyList()
         val window = Timeline.Window()
         return (0 until timeline.windowCount).map { idx ->
@@ -2036,7 +2036,8 @@ internal class LagrangeLibrarySessionPlayer(
             private var suppressedLastTimelineEvent = false
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                val newIds = currentTimelineMediaIds(timeline)
+                val effectiveTimeline = currentTimeline
+                val newIds = currentTimelineMediaIds(effectiveTimeline)
                 if (
                     reason == Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE &&
                     newIds.isNotEmpty() &&
@@ -2049,7 +2050,7 @@ internal class LagrangeLibrarySessionPlayer(
                 }
                 suppressedLastTimelineEvent = false
                 lastDispatchedTimelineMediaIds = newIds
-                listener.onTimelineChanged(currentTimeline, reason)
+                listener.onTimelineChanged(effectiveTimeline, reason)
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
@@ -2130,6 +2131,15 @@ internal class LagrangeLibrarySessionPlayer(
                 C.INDEX_UNSET,
                 C.INDEX_UNSET
             )
+            val metaEvents = runCatching {
+                Player.Events(
+                    androidx.media3.common.FlagSet.Builder()
+                        .add(Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
+                        .add(Player.EVENT_MEDIA_METADATA_CHANGED)
+                        .add(Player.EVENT_POSITION_DISCONTINUITY)
+                        .build()
+                )
+            }.getOrNull()
             for (listener in sessionListeners) {
                 runCatching { listener.onAvailableCommandsChanged(availableCommands) }
                 runCatching {
@@ -2139,6 +2149,7 @@ internal class LagrangeLibrarySessionPlayer(
                         posInfo,
                         Player.DISCONTINUITY_REASON_INTERNAL
                     )
+                    metaEvents?.let { listener.onEvents(this@LagrangeLibrarySessionPlayer, it) }
                 }
             }
         } finally {
@@ -2150,8 +2161,8 @@ internal class LagrangeLibrarySessionPlayer(
         if (isNotifyingMetadataChange) return
         isNotifyingMetadataChange = true
         try {
-            lastDispatchedTimelineMediaIds = currentTimelineMediaIds()
             val timeline = currentTimeline
+            lastDispatchedTimelineMediaIds = currentTimelineMediaIds(timeline)
             val metadata = mediaMetadata
             val pos = currentPosition
             val idx = currentMediaItemIndex
@@ -2166,6 +2177,17 @@ internal class LagrangeLibrarySessionPlayer(
                 C.INDEX_UNSET,
                 C.INDEX_UNSET
             )
+            val tlEvents = runCatching {
+                Player.Events(
+                    androidx.media3.common.FlagSet.Builder()
+                        .add(Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
+                        .add(Player.EVENT_TIMELINE_CHANGED)
+                        .add(Player.EVENT_MEDIA_METADATA_CHANGED)
+                        .add(Player.EVENT_POSITION_DISCONTINUITY)
+                        .add(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                        .build()
+                )
+            }.getOrNull()
             for (listener in sessionListeners) {
                 runCatching { listener.onAvailableCommandsChanged(availableCommands) }
                 runCatching {
@@ -2176,6 +2198,7 @@ internal class LagrangeLibrarySessionPlayer(
                         posInfo,
                         Player.DISCONTINUITY_REASON_INTERNAL
                     )
+                    tlEvents?.let { listener.onEvents(this@LagrangeLibrarySessionPlayer, it) }
                 }
             }
         } finally {
@@ -2272,6 +2295,8 @@ internal class LagrangeLibrarySessionPlayer(
             return !isAutoConnected()
         }
         if (
+            command == Player.COMMAND_GET_TIMELINE ||
+            command == Player.COMMAND_GET_CURRENT_MEDIA_ITEM ||
             command == Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM ||
             command == Player.COMMAND_SEEK_TO_MEDIA_ITEM ||
             command == Player.COMMAND_SEEK_BACK ||
@@ -2384,6 +2409,60 @@ internal class LagrangeLibrarySessionPlayer(
             return if (currentIdx >= 0) currentIdx else 0
         }
         return super.getCurrentMediaItemIndex()
+    }
+
+    override fun getCurrentPeriodIndex(): Int {
+        val active = sessionProvider?.invoke()
+        if (!active?.book?.audioChapters.isNullOrEmpty()) {
+            return currentMediaItemIndex
+        }
+        return super.getCurrentPeriodIndex()
+    }
+
+    override fun getCurrentMediaItem(): androidx.media3.common.MediaItem? {
+        val active = sessionProvider?.invoke()
+        val chapters = active?.book?.audioChapters
+        if (!chapters.isNullOrEmpty()) {
+            val idx = currentMediaItemIndex.coerceIn(chapters.indices)
+            return getMediaItemAt(idx)
+        }
+        return super.getCurrentMediaItem()
+    }
+
+    override fun getNextMediaItemIndex(): Int {
+        val active = sessionProvider?.invoke()
+        val chapters = active?.book?.audioChapters
+        if (!chapters.isNullOrEmpty()) {
+            val next = currentMediaItemIndex + 1
+            return if (next < chapters.size) next else androidx.media3.common.C.INDEX_UNSET
+        }
+        return super.getNextMediaItemIndex()
+    }
+
+    override fun getPreviousMediaItemIndex(): Int {
+        val active = sessionProvider?.invoke()
+        val chapters = active?.book?.audioChapters
+        if (!chapters.isNullOrEmpty()) {
+            val prev = currentMediaItemIndex - 1
+            return if (prev >= 0) prev else androidx.media3.common.C.INDEX_UNSET
+        }
+        return super.getPreviousMediaItemIndex()
+    }
+
+    override fun getContentPosition(): Long {
+        val active = sessionProvider?.invoke()
+        if (!active?.book?.audioChapters.isNullOrEmpty() || isScaled()) {
+            return currentPosition
+        }
+        return super.getContentPosition()
+    }
+
+    override fun getContentDuration(): Long {
+        val active = sessionProvider?.invoke()
+        if (!active?.book?.audioChapters.isNullOrEmpty() || isScaled()) {
+            return duration
+        }
+        return super.getContentDuration()
     }
 
     override fun getMediaItemCount(): Int {
@@ -2731,6 +2810,8 @@ internal class LagrangeLibrarySessionPlayer(
 
     override fun getAvailableCommands(): Player.Commands =
         super.getAvailableCommands().buildUpon()
+            .add(Player.COMMAND_GET_TIMELINE)
+            .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
             .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
             .add(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
             .add(Player.COMMAND_SEEK_BACK)
@@ -3077,6 +3158,7 @@ internal fun onGetAndroidAutoChildren(
     return svc.libraryScope.futureResult {
         val specs = AndroidAutoCatalogBridge.getInstance(svc).resolveChildren(parentId)
         val pagedSpecs = paginateAndroidAutoSpecs(specs, page, pageSize)
+        runCatching { android.util.Log.d("AA_BROWSE", "parent=$parentId page=$page pageSize=$pageSize total=${specs.size} returned=${pagedSpecs.size}") }
         val items = pagedSpecs.map { spec ->
             spec.toMediaItem(svc.packageName).also { item ->
                 grantAndroidAutoCoverUriPermission(
@@ -3489,6 +3571,7 @@ internal suspend fun ReadiumAudioPlaybackService.currentSessionMediaItemsWithPos
     val active = activeSession()
         ?: return@withContext MediaItemsWithStartPosition(emptyList(), 0, 0L)
     mediaLibrarySession?.notifyChildrenChanged(ANDROID_AUTO_TAB_CONTINUE_ID, Int.MAX_VALUE, null)
+    librarySessionPlayer?.notifyTimelineAndMetadataChanged()
     librarySessionPlayer?.armPrePreparedPlaylistGuard()
     val coverUri = androidAutoCoverUri(packageName, active.book.id, active.book.libraryId)
     grantAndroidAutoCoverUriPermission(this@currentSessionMediaItemsWithPosition, controllerPackage, coverUri)
