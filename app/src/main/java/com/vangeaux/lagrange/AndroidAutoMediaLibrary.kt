@@ -827,7 +827,7 @@ internal fun buildAndroidAutoAuthorFolderSpecs(
             )
         }
         .sortedWith(
-            compareBy<Pair<String, AndroidAutoNodeSpec>>(String.CASE_INSENSITIVE_ORDER) {
+            compareBy<Pair<String, AndroidAutoNodeSpec>, String>(String.CASE_INSENSITIVE_ORDER) {
                 androidAutoAuthorSortKey(it.first)
             }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.first }
         )
