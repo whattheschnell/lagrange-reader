@@ -63,7 +63,7 @@ Authentication options vary by source. See the supported servers and catalogs se
 
 ## How the client works
 
-Lagrange is a standalone native Android client, not a wrapper around any provider's web interface. It has its own Compose browsing experience, Room-backed local catalog and caches, durable offline downloads, background synchronization, Readium-based publication readers, and persistent Media3 audiobook playback. The configured provider supplies authenticated server and library data; Lagrange owns the Android interface, local state, reading, listening, and offline behavior.
+Lagrange is a standalone native Android client, not a wrapper around any provider's web interface. It has its own Compose browsing experience, Room-backed local catalog and caches, durable offline downloads, background synchronization, Readium-based publication readers, and persistent Media3 audiobook playback with Android Auto browsing and media-session support. The configured provider supplies authenticated server and library data; Lagrange owns the Android interface, local state, reading, listening, and offline behavior.
 
 The important boundary is simple: the configured provider stays authoritative, while Lagrange maintains useful local state so reading and listening can continue through unreliable connectivity. This also means Lagrange does not attempt to replace any provider's administration, integrations, or web interface.
 
@@ -74,6 +74,7 @@ The important boundary is simple: the configured provider stays authoritative, w
 - **EPUB reading:** Paginated or experimental continuous reading, themes, fonts, bookmarks where supported, publisher narration, and Android text-to-speech.
 - **PDF and comic reading:** Read PDFs and image comics, including CBZ and online CBR/CB7, with optional continuous reading across adjacent volumes.
 - **Audiobook playback:** Chapter navigation, seeking, speed control, resume, read-along, and background playback where supported.
+- **Android Auto:** Browse audiobooks across Home, Downloaded, Recent, and Libraries/Series, search by voice, navigate chapter queues, adjust playback speed, and configure steering-wheel chapter skips, speed-scaled progress tracking, and chapter-only progress bars.
 - **Library discovery:** Home, libraries, authors, series, search, achievements, local books, filters, and sorting. Home's **Currently Reading** shelf includes unfinished books with progress even when a provider omits reading status.
 - **Reliable offline downloads:** Track progress, cancel or retry downloads, validate and safely replace cached files; in-app updates use Android's installer.
 - **Personalized controls:** App and reader themes, orientation, motion, cellular download, cache, and background-network settings.
