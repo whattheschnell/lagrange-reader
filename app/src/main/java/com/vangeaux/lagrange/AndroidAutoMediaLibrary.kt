@@ -649,8 +649,13 @@ internal fun buildAndroidAutoLibrariesRootSpecs(
     if (authorCount > 0) {
         nodes += AndroidAutoNodeSpec(
             mediaId = ANDROID_AUTO_AUTHORS_ROOT_ID,
-            title = "Authors",
-            subtitle = if (authorCount == 1) "1 author" else "$authorCount authors",
+            title = AndroidAutoStrings.get(R.string.auto_authors_title, "Authors"),
+            subtitle = AndroidAutoStrings.quantity(
+                R.plurals.auto_authors_count,
+                authorCount,
+                "$authorCount authors",
+                authorCount
+            ),
             isBrowsable = true,
             isPlayable = false,
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
@@ -762,31 +767,50 @@ internal fun buildAndroidAutoSeriesBookSpecs(
         .map { bookToAndroidAutoNodeSpec(it) }
 
 private val AUTHOR_NAME_SUFFIXES = setOf("jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "v", "phd", "ph.d.", "md", "m.d.")
+private val MULTI_AUTHOR_REGEX = Regex("(?i)(?:[&;/]|\\band\\b)")
 
-internal fun androidAutoAuthorSortKey(authorName: String): String {
+internal fun androidAutoAuthorDisplayName(authorName: String): String {
     val trimmed = authorName.trim()
     if (trimmed.isEmpty()) return ""
-    val primaryAuthor = if (',' in trimmed) {
+    if (MULTI_AUTHOR_REGEX.containsMatchIn(trimmed)) return trimmed
+
+    val baseName: String
+    val explicitSuffix: String?
+    if (',' in trimmed) {
         val beforeComma = trimmed.substringBefore(',').trim()
         val afterComma = trimmed.substringAfter(',').trim()
-        if (' ' !in beforeComma && afterComma.isNotEmpty()) {
-            return "${beforeComma.lowercase()}, ${afterComma.lowercase()}"
+        if (afterComma.lowercase() in AUTHOR_NAME_SUFFIXES && beforeComma.isNotEmpty()) {
+            baseName = beforeComma
+            explicitSuffix = afterComma
+        } else {
+            return trimmed
         }
-        beforeComma
     } else {
-        trimmed
+        baseName = trimmed
+        explicitSuffix = null
     }
-    val tokens = primaryAuthor.split(Regex("\\s+")).filter { it.isNotBlank() }
-    if (tokens.size <= 1) return primaryAuthor.lowercase()
-    val effectiveTokens = if (tokens.size > 2 && tokens.last().lowercase() in AUTHOR_NAME_SUFFIXES) {
-        tokens.dropLast(1)
+
+    val tokens = baseName.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokens.size <= 1) return trimmed
+
+    val trailingSuffix = if (explicitSuffix == null && tokens.size > 2 && tokens.last().lowercase() in AUTHOR_NAME_SUFFIXES) {
+        tokens.last()
     } else {
-        tokens
+        null
     }
-    val lastName = effectiveTokens.last().lowercase()
-    val givenNames = effectiveTokens.dropLast(1).joinToString(" ").lowercase()
-    return "$lastName, $givenNames"
+    val nameTokens = if (trailingSuffix != null) tokens.dropLast(1) else tokens
+    val suffix = explicitSuffix ?: trailingSuffix
+    val lastName = nameTokens.last()
+    val givenNames = nameTokens.dropLast(1).joinToString(" ")
+    return if (suffix != null) {
+        "$lastName, $givenNames $suffix"
+    } else {
+        "$lastName, $givenNames"
+    }
 }
+
+internal fun androidAutoAuthorSortKey(authorName: String): String =
+    androidAutoAuthorDisplayName(authorName).lowercase()
 
 internal fun buildAndroidAutoAuthorFolderSpecs(
     catalogBooks: List<BookSummary>,
@@ -801,7 +825,8 @@ internal fun buildAndroidAutoAuthorFolderSpecs(
 
     return grouped.values
         .mapNotNull { entries ->
-            val displayName = entries.firstOrNull()?.first ?: return@mapNotNull null
+            val rawAuthor = entries.firstOrNull()?.first ?: return@mapNotNull null
+            val formattedName = androidAutoAuthorDisplayName(rawAuthor)
             val books = entries.map { it.second }
             val representative = books.sortedWith(
                 compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
@@ -813,11 +838,11 @@ internal fun buildAndroidAutoAuthorFolderSpecs(
                 "$count audiobooks",
                 count
             )
-            displayName to AndroidAutoNodeSpec(
-                mediaId = AndroidAutoMediaId.Author(displayName).encode(),
-                title = displayName,
+            formattedName to AndroidAutoNodeSpec(
+                mediaId = AndroidAutoMediaId.Author(rawAuthor).encode(),
+                title = formattedName,
                 subtitle = countLabel,
-                artist = displayName,
+                artist = formattedName,
                 isBrowsable = true,
                 isPlayable = false,
                 mediaType = MediaMetadata.MEDIA_TYPE_ARTIST,
@@ -828,8 +853,8 @@ internal fun buildAndroidAutoAuthorFolderSpecs(
         }
         .sortedWith(
             compareBy<Pair<String, AndroidAutoNodeSpec>, String>(String.CASE_INSENSITIVE_ORDER) {
-                androidAutoAuthorSortKey(it.first)
-            }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.first }
+                it.first
+            }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.mediaId }
         )
         .map { it.second }
 }
